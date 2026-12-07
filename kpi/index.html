@@ -450,6 +450,7 @@ select{background:var(--surface)}
 .newsrc{display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .newsrc[hidden]{display:none}
 .btn.numko{color:var(--ko);border-color:var(--ko)}
+.expg{display:flex;flex-wrap:wrap;gap:10px}.expg .btn{flex:1 1 200px}
 .ped-h{margin:0 0 12px;font-size:13px;color:var(--muted)}.pname{position:relative;display:block;min-width:0}.pname input{width:100%;padding-right:30px}.psys{position:absolute;right:10px;top:50%;transform:translateY(-50%);color:var(--muted);font-size:14px;pointer-events:none}
 .pneg.is-neg{color:var(--ko);border-color:var(--ko);font-weight:600}
 .goalt{display:flex;flex-direction:column;gap:8px}.goalt .gh,.goalt .gr{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center}
@@ -1695,6 +1696,35 @@ function pipeEditorHTML(kind){
    +'</div><div class="row-end" style="margin-top:12px"><button type="button" class="btn ghost" data-padd="'+kind+'">+ Aggiungi fase</button><button type="button" class="btn ghost" data-preset="'+kind+'">Ripristina</button><button type="button" class="btn" data-psave="'+kind+'">Salva fasi</button></div></section>';
 }
 function goalMonths(){const c=ymOf(today()),set=new Set();for(let k=-2;k<=3;k++)set.add(ymAdd(c,k));Object.keys(S.settings.goals||{}).forEach(m=>set.add(m));set.add(ym);return [...set].sort()}
+/* ---------- esportazione per un altro CRM ---------- */
+function exportHTML(){const nl=cardsOf('lead').length,nd=cardsOf('dir').length,nc=Object.values(S.sessions).reduce((a,x)=>a+(x.type==='lead'?(x.items||[]).length:0),0);
+  return '<section class="card"><div class="card-h"><h2>Esporta dati</h2><span class="note">Per caricarli in un altro CRM</span></div>'
+   +'<p class="h ped-h">File CSV, il formato che accettano quasi tutti i CRM: una riga per lead, con fonte, fase, stato, motivo, note, richiamo e chiusura. I dati vengono da questo dispositivo: se usi il tool su più dispositivi, esporta da ognuno.</p>'
+   +'<div class="expg"><button type="button" class="btn" data-exp="lead">Lead · '+nl+'</button><button type="button" class="btn ghost" data-exp="dir">Contatti diretti · '+nd+'</button>'
+   +'<button type="button" class="btn ghost" data-exp="calls">Tutte le chiamate · '+nc+'</button><button type="button" class="btn ghost" data-exp="json">Backup completo (JSON)</button></div></section>'}
+const csvCell=v=>{v=v==null?'':String(v);return /[",\n\r;]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v};
+const csvOf=(head,rows)=>'\ufeff'+[head,...rows].map(r=>r.map(csvCell).join(',')).join('\r\n')+'\r\n';
+const isoT=ts=>ts?isoOf(new Date(ts))+' '+hhmm(ts):'';
+function splitName(n){const p=tidy(n).split(' ');return p.length>1?[p[0],p.slice(1).join(' ')]:[p[0]||'','']}
+function cardRows(kind){
+  return cardsOf(kind).sort((a,b)=>(a.createdT||0)-(b.createdT||0)).map(c=>{const st=stageOf(kind,c.stage)||{},nm=splitName(c.name),last=c.calls.length?c.calls[c.calls.length-1]:null;
+    const stato=c.closure?'Chiuso':c.neg?'Non concluso':'Aperto', trail=c.calls.map(x=>isoT(x.t)+' '+callTrail(x.it).map(t=>t[0]).join(' / ')).join(' | ');
+    const base=[c.name,nm[0],nm[1]];
+    if(kind==='lead')return base.concat([c.src||'',st.name||'',stato,c.neg?c.neg.reason:'',c.neg?c.neg.rnote:'',LVL_LBL[Math.max(0,c.maxLvl)]||'',c.created||'',last?last.date:'',c.calls.length,c.calls.some(x=>x.it.risposto)?'Sì':'No',c.remind?isoT(c.remind):'',c.noteText||'',c.closure?c.closure.date:'',c.closure?c.closure.auto:'',c.closure?c.closure.margine:'',trail]);
+    return base.concat([st.name||'',stato,c.neg?c.neg.reason:'',c.neg?c.neg.rnote:'',LVL_LBL[Math.max(0,c.maxLvl)]||'',c.created||'',c.noteText||'',c.closure?c.closure.date:'',c.closure?c.closure.auto:'',c.closure?c.closure.margine:''])})}
+function exportFile(kind){
+  let name,data,type='text/csv;charset=utf-8';const d=today();
+  if(kind==='lead'){name='lead-ekkecars-'+d+'.csv';data=csvOf(['Nome completo','Nome','Cognome','Fonte','Fase','Stato','Motivo non concluso','Dettagli motivo','Arrivato fino a','Primo contatto','Ultima chiamata','Numero chiamate','Ha mai risposto','Prossimo richiamo','Note','Data chiusura','Auto venduta','Margine CHF','Storico chiamate'],cardRows('lead'))}
+  else if(kind==='dir'){name='contatti-diretti-ekkecars-'+d+'.csv';data=csvOf(['Nome completo','Nome','Cognome','Fase','Stato','Motivo non concluso','Dettagli motivo','Arrivato fino a','Data richiesta','Note','Data chiusura','Auto venduta','Margine CHF'],cardRows('dir'))}
+  else if(kind==='calls'){name='chiamate-ekkecars-'+d+'.csv';const rows=[];
+    Object.values(S.sessions).filter(x=>x.type==='lead').sort((a,b)=>(a.startedAt||0)-(b.startedAt||0)).forEach(x=>(x.items||[]).forEach(it=>rows.push([x.date,it.t?hhmm(it.t):'',it.name||'',it.src||'',callTrail(it).map(t=>t[0]).join(' / '),it.reason||'',it.rnote||'',it.remind?isoT(it.remind):(it.quando||''),it.note||''])));
+    data=csvOf(['Data','Ora','Lead','Fonte','Esito','Motivo','Dettagli motivo','Richiamare','Note'],rows)}
+  else{name='backup-kpi-ekkecars-'+d+'.json';type='application/json';data=JSON.stringify({esportato:new Date().toISOString(),days:S.days,sales:S.sales,sessions:S.sessions,cards:S.cards,moves:S.moves,settings:S.settings},null,1)}
+  if(window.claude&&window.claude.use){ // dentro Claude i file passano dal permesso "downloads"
+    window.claude.use('downloads').then(dl=>{if(!dl){toast('Da questa versione non si può scaricare: esporta dalla versione sul tuo sito, dove ci sono i tuoi dati.');return}
+      dl.save({filename:name,data}).then(()=>toast('File scaricato: '+name)).catch(e=>{if(e&&e.code!=='declined')toast('Download non riuscito.')})});return}
+  try{const u=URL.createObjectURL(new Blob([data],{type})),a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);toast('File scaricato: '+name)}
+  catch(e){toast('Download non riuscito su questo dispositivo.')}}
 function goalsHTML(){const s=S.settings,cur=ymOf(today());
   return '<section class="card"><div class="card-h"><h2>Obiettivi per mese</h2><span class="note">Vuoto = usa lo standard</span></div><div class="goalt">'
    +'<div class="gh"><span>Mese</span><span>Guadagno (CHF)</span><span>Chiamate al giorno</span></div>'
@@ -1752,7 +1782,7 @@ function renderSet(){
    +'<div class="f"><label for="s-calls">Obiettivo chiamate al giorno standard</label><input type="number" id="s-calls" min="0" step="1" inputmode="numeric" value="'+(s.callsDay||'')+'" placeholder="Es. 30"><span class="h">Senza obiettivo si usa la media del mese precedente.</span></div>'
    +'<div class="f"><span class="lbl">Giorni lavorativi</span><label class="chk"><input type="checkbox" id="s-sab"'+(s.sabato?' checked':'')+'> Lavoro anche il sabato</label></div>'
    +'<div class="row-end" style="grid-column:1/-1"><button class="btn" type="submit">Salva impostazioni</button></div></form></section>'
-   +goalsHTML()
+   +goalsHTML()+exportHTML()
    +srcEditorHTML()+pipeEditorHTML('lead')+reasonsHTML('lead')+pipeEditorHTML('dir')+reasonsHTML('dir')
    +'<section class="card"><div class="card-h"><h2>Come si calcola</h2></div><div class="howto">'
    +'<p><b>Guadagno:</b> '+s.pctOnline+'% sul margine delle chiusure da lead e '+s.pctDiretta+'% su quelle dei contatti diretti, sommati nello stesso obiettivo.</p>'
@@ -1792,6 +1822,7 @@ function bindSet(){
   if(sf)sf.onsubmit=e=>{e.preventDefault();const n=v=>Math.max(0,+v||0);
     put('settings','main',{...S.settings,pctOnline:n($('#s-on').value),pctDiretta:n($('#s-di').value),goal:n($('#s-goal').value),sabato:$('#s-sab').checked,callsDay:Math.round(n($('#s-calls').value))});toast('Impostazioni salvate.')};
   m.querySelectorAll('[data-theme-set]').forEach(b=>b.onclick=()=>{setTheme(b.dataset.themeSet);renderView()});
+  m.querySelectorAll('[data-exp]').forEach(b=>b.onclick=()=>exportFile(b.dataset.exp));
   const gsv=$('#goals-save');if(gsv)gsv.onclick=async()=>{const goals=readGoals($('#main'));await put('settings','main',{...S.settings,goals});toast('Obiettivi salvati.')};
 }
 
